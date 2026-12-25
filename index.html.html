@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UNKNOWN FRONTIER — Prototype 0.8</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#101923; color:#eaf3fa; font-family:system-ui,Segoe UI,Arial,sans-serif; overflow:hidden; }
+  #gameWrap { position:relative; width:100vw; height:100vh; }
+  canvas { display:block; width:100%; height:100%; background:#182b35; cursor:crosshair; }
+  #hud { position:absolute; inset:12px 12px auto 12px; display:flex; justify-content:space-between; gap:10px; pointer-events:none; flex-wrap:wrap; }
+  .panel { background:#101923dd; border:1px solid #55707c; border-radius:10px; padding:9px 12px; box-shadow:0 4px 18px #0005; }
+  .stat { font-weight:700; letter-spacing:.3px; }
+  #healthOuter { width:170px; height:10px; background:#384751; border-radius:20px; overflow:hidden; margin-top:5px; }
+  #healthBar { height:100%; width:100%; background:#55d68b; transition:width .12s; }
+  #help { position:absolute; left:12px; bottom:12px; max-width:390px; font-size:12px; line-height:1.5; }
+  #inventoryPanel { position:absolute; top:76px; right:12px; width:min(285px, calc(100vw - 24px)); display:none; }
+  #inventoryPanel h3 { margin:0 0 8px; font-size:15px; }
+  #inventoryPanel p { margin:5px 0; font-size:13px; }
+  .equipRow { display:flex; gap:6px; margin-top:8px; }
+  .equipRow button { flex:1; padding:7px 5px; font-size:12px; }
+  #inventoryPanel button:disabled { opacity:.45; cursor:not-allowed; }
+  #worldStatus { position:absolute; left:50%; top:12px; transform:translateX(-50%); white-space:nowrap; }
+  #coords { position:absolute; left:50%; top:52px; transform:translateX(-50%); white-space:nowrap; }
+  #baseStatus { position:absolute; left:50%; top:90px; transform:translateX(-50%); white-space:nowrap; display:none; }
+  .sectionLabel { margin:12px 0 5px; padding-top:8px; border-top:1px solid #55707c; color:#9fc4d1; font-size:11px; font-weight:800; letter-spacing:.8px; }
+  #craftMedkit,#buildShelter,#upgradeWeapon { width:100%; margin-top:6px; }
+  #saveBtn { white-space:nowrap; }
+  @media(max-width:600px) { #worldStatus { top:66px; left:8px; transform:none; font-size:11px; } #coords { top:92px; left:8px; transform:none; font-size:11px; } #baseStatus { top:118px; left:8px; transform:none; font-size:11px; } }
+  #inventoryBtn { white-space:nowrap; }
+  @media(max-width:600px) { #inventoryPanel { top:102px; right:8px; } }
+  #topRight { display:flex; gap:8px; align-items:flex-start; }
+  button, select { background:#203746; color:#f3f8fc; border:1px solid #668392; border-radius:8px; padding:8px 10px; font:inherit; cursor:pointer; pointer-events:auto; }
+  button:hover, select:hover { background:#2b4a5c; }
+  #overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:#071018bb; padding:20px; }
+  #menu { width:min(440px,94vw); background:#14232e; border:1px solid #5c7b89; border-radius:16px; padding:24px; box-shadow:0 18px 70px #0009; }
+  h1 { margin:0 0 4px; font-size:clamp(26px,5vw,38px); letter-spacing:1px; }
+  .sub { color:#9eb8c5; margin:0 0 18px; }
+  .row { display:flex; gap:10px; margin-top:12px; }
+  .row > * { flex:1; }
+  #startBtn { background:#1e9b79; border-color:#54d5ae; font-weight:800; }
+  #startBtn:hover { background:#27b58d; }
+  #message { color:#ffd47a; min-height:22px; margin-top:12px; font-weight:650; }
+  .small { font-size:12px; color:#9eb2bd; margin-top:14px; line-height:1.45; }
+  @media(max-width:600px) { #help { max-width:calc(100vw - 24px); bottom:8px; } #hud { inset:8px 8px auto; } .panel { padding:7px 9px; font-size:12px; } #healthOuter { width:120px; } }
+</style>
+</head>
+<body>
+<div id="gameWrap">
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div class="panel">
+      <div class="stat">HEALTH <span id="healthText">100</span></div>
+      <div id="healthOuter"><div id="healthBar"></div></div>
+    </div>
+    <div id="topRight">
+      <div class="panel stat" id="worldStatus">☀️ Day · Clear</div>
+      <div class="panel stat" id="coords">X: 0 · Y: 0</div>
+      <div class="panel stat">⚡ <span id="energy">0</span> &nbsp; | &nbsp; KOs <span id="kills">0</span></div>
+      <button id="inventoryBtn">Inventory (I)</button>
+      <button id="saveBtn">Save</button>
+      <button id="pauseBtn">Pause</button>
+    </div>
+  </div>
+  <div id="help" class="panel">
+    <b>CONTROLS</b><br>
+    Move: <b>W A S D</b> &nbsp; Aim: <b>Mouse</b> &nbsp; Shoot: <b>Left click</b><br>
+    Collect resources and survive. Move: <b>WASD</b> · Aim: <b>Mouse</b> · Shoot: <b>Left click</b><br>
+    Inventory: <b>I</b> · Switch weapons: <b>1 / 2 / 3 / 4</b> · Save: <b>Save button</b> · Pause: <b>Esc</b>
+  </div>
+  <div id="inventoryPanel" class="panel">
+    <h3> SURVIVOR INVENTORY </h3>
+    <p>🔩 Scrap: <b id="scrapCount">0</b> &nbsp; 🪵 Wood: <b id="woodCount">0</b></p>
+    <p>⚡ Energy: <b id="invEnergy">0</b></p>
+    <p>Weapon: <b id="weaponName">Pulse Rifle</b> · Upgrade <b id="weaponLevel">0</b></p>
+    <p>🔋 Arc ammo: <b id="ammoCount">12</b> · Ammo crates refill 6</p>
+    <div class="equipRow">
+      <button id="weapon1">1 · Pulse</button>
+      <button id="weapon2">2 · Rapid</button>
+      <button id="weapon3">3 · Heavy</button>
+      <button id="weapon4">4 · Arc</button>
+    </div>
+    <p>Armor: <b id="armorLevel">Level 0</b> · Damage reduction: <b id="armorReduction">0%</b></p>
+    <button id="armorUpgrade">Upgrade armor · 8 scrap + 5 wood</button>
+    <button id="upgradeWeapon">Upgrade weapon · 12 scrap + 5 energy</button>
+    <div class="sectionLabel">CRAFTING & BUILDING</div>
+    <button id="craftMedkit">Craft medkit · 5 scrap + 3 wood</button>
+    <button id="buildShelter">Build shelter · 8 scrap + 12 wood</button>
+    <p>🏕️ Shelters built: <b id="shelterCount">0</b></p>
+    <p id="inventoryNote" class="small">Collect resources to craft healing supplies and build shelters.</p>
+  </div>
+  <div id="overlay">
+    <div id="menu">
+      <h1>UNKNOWN FRONTIER</h1>
+      <p class="sub">A colorful top-down survival game</p>
+      <p>Choose your battlefield:</p>
+      <div class="row">
+        <select id="mapSelect" aria-label="Map type">
+          <option value="open">Open Frontier</option>
+          <option value="arena">Combat Arena</option>
+        </select>
+      </div>
+      <div class="row"><select id="difficultySelect" aria-label="Difficulty"><option value="easy">Easy difficulty</option><option value="normal" selected>Normal difficulty</option><option value="hard">Hard difficulty</option></select></div>
+      <div class="row"><input id="worldSeed" maxlength="20" placeholder="World seed (e.g. FRONTIER42)" aria-label="World seed" style="min-width:0;flex:1;background:#203746;color:#f3f8fc;border:1px solid #668392;border-radius:8px;padding:8px;font:inherit"></div>
+      <div class="row"><label for="skinSelect" style="align-self:center">Survivor skin</label><select id="skinSelect" aria-label="Survivor skin"><option value="#3b9cda">Frontier Blue</option><option value="#4caf70">Forest Green</option><option value="#d18a45">Desert Orange</option><option value="#a77be0">Violet</option><option value="#d85f68">Crimson</option><option value="#d4dce4">Arctic</option></select></div>
+      <div class="row"><button id="startBtn">START SURVIVAL</button></div>
+      <div class="row"><button id="loadBtn">LOAD SAVED GAME</button></div>
+      <div id="message">Choose a world seed and survivor skin. Survive long enough to face the Frontier Titan!</div>
+      <div class="small">Prototype 0.8.1 · Custom worlds · Weapon upgrades · Survivor skins · Repeatable boss fights · Single-player.</div>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const startBtn = document.getElementById('startBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const saveBtn = document.getElementById('saveBtn');
+  const loadBtn = document.getElementById('loadBtn');
+  const SAVE_KEY = 'unknownFrontierSaveV05';
+  const mapSelect = document.getElementById('mapSelect');
+  const healthText = document.getElementById('healthText');
+  const healthBar = document.getElementById('healthBar');
+  const energyText = document.getElementById('energy');
+  const killsText = document.getElementById('kills');
+  const inventoryPanel = document.getElementById('inventoryPanel');
+  const inventoryBtn = document.getElementById('inventoryBtn');
+  const scrapText = document.getElementById('scrapCount');
+  const woodText = document.getElementById('woodCount');
+  const invEnergyText = document.getElementById('invEnergy');
+  const weaponNameText = document.getElementById('weaponName');
+  const armorLevelText = document.getElementById('armorLevel');
+  const armorReductionText = document.getElementById('armorReduction');
+  const inventoryNote = document.getElementById('inventoryNote');
+  const worldStatus = document.getElementById('worldStatus');
+  const shelterCountText = document.getElementById('shelterCount');
+  const ammoCountText = document.getElementById('ammoCount');
+  const coordsText = document.getElementById('coords');
+  const difficultySelect = document.getElementById('difficultySelect');
+  const weaponLevelText = document.getElementById('weaponLevel');
+  const seedInput = document.getElementById('worldSeed');
+  const skinSelect = document.getElementById('skinSelect');
+
+  let W=0,H=0,dpr=1, running=false, paused=false, gameOver=false;
+  let mapType='open', difficulty='normal', last=0, spawnTimer=0, pickupTimer=0, bossTimer=0, bossHasSpawned=false;
+  let worldSeed='FRONTIER', skinColor='#3b9cda', weaponLevel=0, worldRng=Math.random;
+  let keys={}, mouse={x:0,y:0,down:false};
+  let player, enemies=[], pickups=[], bullets=[], enemyShots=[], particles=[], obstacles=[], terrain=[], wildlife=[], shelters=[], enemyBases=[];
+  let weather='Clear';
+  let camera={x:0,y:0}, score=0, kills=0, energy=0, scrap=0, wood=0, elapsed=0;
+  let armorLevel=0, weaponIndex=0, arcAmmo=12;
+  const weapons=[
+    {name:'Pulse Rifle',damage:25,delay:.19,speed:640,color:'#ffe18a'},
+    {name:'Rapid Blaster',damage:15,delay:.095,speed:700,color:'#8de7ff'},
+    {name:'Heavy Cannon',damage:48,delay:.48,speed:560,color:'#ffad72'},
+    {name:'Arc Launcher',damage:82,delay:.72,speed:470,color:'#c7a4ff',ammo:true}
+  ];
+  const world = {w:5200,h:3800};
+  const difficultySettings={easy:{enemyHp:.78,enemySpeed:.84,spawn:1.28,cap:20,damage:.78,resources:1.35},normal:{enemyHp:1,enemySpeed:1,spawn:1,cap:26,damage:1,resources:1},hard:{enemyHp:1.35,enemySpeed:1.18,spawn:.76,cap:34,damage:1.3,resources:.82}};
+
+  function resize(){
+    dpr=Math.min(window.devicePixelRatio||1,2);
+    W=canvas.clientWidth; H=canvas.clientHeight;
+    canvas.width=Math.floor(W*dpr); canvas.height=Math.floor(H*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  window.addEventListener('resize',resize); resize();
+
+  function rand(a,b){return a+worldRng()*(b-a)}
+  function seededRandom(seed){let h=2166136261;for(let i=0;i<seed.length;i++){h^=seed.charCodeAt(i);h=Math.imul(h,16777619);}return function(){h+=0x6D2B79F5;let t=h;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;};}
+  function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+  function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+  function start(){
+    world.w=5200;world.h=3800;mapType=mapSelect.value; difficulty=difficultySelect.value; worldSeed=(seedInput.value.trim()||'FRONTIER').slice(0,20);skinColor=skinSelect.value;weaponLevel=0;running=true; paused=false; gameOver=false;
+    overlay.style.display='none'; pauseBtn.textContent='Pause';
+    player={x:world.w/2,y:world.h/2,r:15,hp:100,maxHp:100,speed:245,fire:0,invuln:0};
+    enemies=[]; pickups=[]; bullets=[]; enemyShots=[]; particles=[]; obstacles=[]; terrain=[]; wildlife=[]; shelters=[]; enemyBases=[]; weather='Clear';
+    score=0;kills=0;energy=0;scrap=0;wood=0;armorLevel=0;weaponIndex=0;arcAmmo=12;elapsed=0;spawnTimer=0;pickupTimer=0;bossTimer=0;bossHasSpawned=false;
+    inventoryPanel.style.display='none'; inventoryBtn.textContent='Inventory (I)';
+    inventoryNote.textContent='Collect resources to craft healing supplies and build shelters.';
+    makeMap();
+    for(let i=0;i<7;i++) spawnEnemy();
+    for(let i=0;i<32;i++) spawnPickup();
+    if(mapType==='open') for(let i=0;i<14;i++) spawnWildlife();
+    updateHud();
+    last=performance.now();
+    requestAnimationFrame(loop);
+  }
+  function makeMap(){
+    // Each seed produces a repeatable layout. Combat spawns remain random.
+    const oldRng=worldRng;worldRng=seededRandom(worldSeed);
+    // Natural details make the frontier feel more like an overgrown Earth.
+    for(let i=0;i<390;i++){
+      {const x=rand(25,world.w-25),y=rand(25,world.h-25);const zone=(x/world.w+y/world.h)/2;terrain.push({kind:'grass',x,y,r:rand(12,42),tone:Math.floor(rand(0,3)),biome:zone<.28?'autumn':zone>.72?'dry':'green'});}
+    }
+    for(let i=0;i<48;i++){
+      const x=rand(100,world.w-100), y=rand(100,world.h-100);
+      if(Math.hypot(x-world.w/2,y-world.h/2)>250)
+        terrain.push({kind:'pond',x,y,rx:rand(38,82),ry:rand(24,54)});
+    }
+    for(let i=0;i<165;i++){
+      terrain.push({kind:worldRng()<.65?'tree':'bush',x:rand(65,world.w-65),y:rand(65,world.h-65),r:rand(10,19)});
+    }
+    if(mapType==='arena'){
+      // Small arena with natural cover and a few human-made barriers.
+      const cx=world.w/2, cy=world.h/2;
+      obstacles.push({x:cx-360,y:cy-260,w:90,h:180},{x:cx+270,y:cy+90,w:100,h:170},
+        {x:cx-80,y:cy-390,w:160,h:65},{x:cx-100,y:cy+300,w:200,h:65},
+        {x:cx-520,y:cy+80,w:110,h:110},{x:cx+430,y:cy-300,w:100,h:120});
+    } else {
+      // Scattered abandoned structures among the grass and trees.
+      for(let i=0;i<105;i++){
+        const x=rand(150,world.w-150), y=rand(150,world.h-150);
+        if(Math.hypot(x-world.w/2,y-world.h/2)>220)
+          obstacles.push({x,y,w:rand(48,115),h:rand(48,115)});
+      }
+    }
+    if(mapType==='open') makeEnemyBases();
+    worldRng=oldRng;
+  }
+  function makeEnemyBases(){
+    const spots=[[760,620],[world.w-850,680],[world.w*.5,world.h-760],[world.w-1050,world.h-900],[1250,world.h-850],[world.w*.52,850]];
+    for(let i=0;i<spots.length;i++){const [x,y]=spots[i];const base={id:i+1,x,y,w:230,h:190,hp:760,maxHp:760,active:true,guardTimer:0};enemyBases.push(base);for(let g=0;g<3;g++){const a=g*Math.PI*2/3;enemies.push({x:x+Math.cos(a)*155,y:y+Math.sin(a)*130,r:15,hp:75,maxHp:75,speed:82,kind:g===0?'guard':'scout',hit:0,phase:rand(0,6),damage:14,shotTimer:rand(1,2),baseGuard:true});}}
+  }
+  function clearSpot(x,y,r=25){
+    return !obstacles.some(o=>x+r>o.x&&x-r<o.x+o.w&&y+r>o.y&&y-r<o.y+o.h);
+  }
+  function spawnEnemy(){
+    let x,y,tries=0;
+    do { const a=rand(0,Math.PI*2), d=rand(430,760); x=clamp(player.x+Math.cos(a)*d,35,world.w-35); y=clamp(player.y+Math.sin(a)*d,35,world.h-35); tries++; }
+    while(!clearSpot(x,y,20)&&tries<30);
+    const minutes=elapsed/60;
+    const roll=Math.random();
+    let kind='scout', hp=42, speed=rand(70,91), r=13;
+    if(minutes>2.5 && roll<Math.min(.38,.12+(minutes-2.5)*.025)){
+      kind='guard'; hp=58+Math.min(12,minutes*1.2); speed=rand(78,96); r=15;
+    }
+    if(minutes>6 && roll>.82){
+      kind='heavy'; hp=105+Math.min(25,minutes*1.5); speed=rand(48,62); r=19;
+    }
+    if(minutes>1.5 && roll>.66 && roll<=.82){
+      kind='charger'; hp=54+Math.min(16,minutes); speed=rand(112,137); r=12;
+    }
+    if(minutes>3.5 && roll>.48 && roll<=.66){
+      kind='sniper'; hp=48+Math.min(18,minutes); speed=rand(43,55); r=14;
+    }
+    // A gentle time-based boost: noticeable over time, but capped to avoid unfair spikes.
+    const cfg=difficultySettings[difficulty];
+    hp*=cfg.enemyHp; speed*=cfg.enemySpeed;
+    const scaling=1+Math.min(.22,minutes*.012);
+    enemies.push({x,y,r,hp,maxHp:hp,speed:speed*scaling,kind,hit:0,phase:rand(0,6),damage:(kind==='heavy'?17:kind==='guard'?14:kind==='charger'?16:kind==='sniper'?8:11)*cfg.damage,shotTimer:rand(.8,1.8)});
+  }
+  function spawnBoss(){
+    const a=rand(0,Math.PI*2),x=clamp(player.x+Math.cos(a)*720,80,world.w-80),y=clamp(player.y+Math.sin(a)*720,80,world.h-80);
+    enemies.push({x,y,r:32,hp:1250,maxHp:1250,speed:62,kind:'boss',hit:0,phase:0,damage:24,shotTimer:2.2});
+    bossHasSpawned=true;
+    inventoryNote.textContent='WARNING: A FRONTIER TITAN has entered the region!';
+  }
+  function spawnWildlife(){
+    let x,y,tries=0;
+    do{x=rand(70,world.w-70);y=rand(70,world.h-70);tries++;}while((!clearSpot(x,y,18)||Math.hypot(x-world.w/2,y-world.h/2)<120)&&tries<40);
+    const kind=Math.random()<.58?'rabbit':'deer';
+    wildlife.push({x,y,kind,r:kind==='deer'?11:7,angle:rand(0,Math.PI*2),turn:rand(1,4),speed:kind==='deer'?rand(22,38):rand(14,25),flee:0});
+  }
+  function spawnPickup(){
+    let x,y,tries=0;
+    do{x=rand(45,world.w-45);y=rand(45,world.h-45);tries++}while(!clearSpot(x,y,12)&&tries<30);
+    const roll=Math.random();
+    const type=roll<.38?'energy':roll<.66?'scrap':roll<.91?'wood':'ammo';
+    pickups.push({x,y,r:8,pulse:rand(0,6),type});
+  }
+  function moveEntity(e,dx,dy){
+    const nx=clamp(e.x+dx,e.r,world.w-e.r);
+    if(clearSpot(nx,e.y,e.r))e.x=nx;
+    const ny=clamp(e.y+dy,e.r,world.h-e.r);
+    if(clearSpot(e.x,ny,e.r))e.y=ny;
+  }
+  function shoot(){
+    if(player.fire>0)return;
+    const wx=mouse.x+camera.x, wy=mouse.y+camera.y;
+    const a=Math.atan2(wy-player.y,wx-player.x);
+    const weapon=weapons[weaponIndex];
+    if(weapon.ammo && arcAmmo<=0){inventoryNote.textContent='Arc Launcher is out of ammo. Find an ammo crate!';return;}
+    if(weapon.ammo)arcAmmo--;
+    bullets.push({x:player.x+Math.cos(a)*19,y:player.y+Math.sin(a)*19,vx:Math.cos(a)*weapon.speed,vy:Math.sin(a)*weapon.speed,r:weaponIndex===2?6:4,life:1.15,damage:weapon.damage*(1+weaponLevel*.22),color:weapon.color});
+    player.fire=weapon.delay;
+    for(let i=0;i<3;i++) particles.push({x:player.x+Math.cos(a)*20,y:player.y+Math.sin(a)*20,vx:rand(-35,35)+Math.cos(a)*rand(30,100),vy:rand(-35,35)+Math.sin(a)*rand(30,100),life:.18,color:'#ffe08a',r:rand(2,4)});
+  }
+  function update(dt){
+    elapsed+=dt;
+    bossTimer+=dt;
+    const bossInterval=bossHasSpawned?300:180;
+    if(mapType==='open' && bossTimer>=bossInterval && !enemies.some(e=>e.kind==='boss')){spawnBoss();bossTimer=0;}
+    const weatherPhase=Math.floor(elapsed/75)%3;
+    weather=weatherPhase===1?'Rain':weatherPhase===2?'Fog':'Clear';
+    const ix=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
+    const iy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+    const len=Math.hypot(ix,iy)||1;
+    moveEntity(player,ix/len*player.speed*dt,iy/len*player.speed*dt);
+    player.fire=Math.max(0,player.fire-dt); player.invuln=Math.max(0,player.invuln-dt);
+    if(mouse.down)shoot();
+
+    // Wildlife wanders peacefully and flees when the survivor gets close.
+    for(const animal of wildlife){
+      animal.turn-=dt;
+      const d=dist(animal,player);
+      if(d<135){animal.flee=1.1;animal.angle=Math.atan2(animal.y-player.y,animal.x-player.x);}
+      else if(animal.turn<=0){animal.angle+=rand(-1.1,1.1);animal.turn=rand(1.5,4.5);}
+      if(animal.flee>0)animal.flee-=dt;
+      const speed=animal.speed*(animal.flee>0?2.8:1);
+      const nx=clamp(animal.x+Math.cos(animal.angle)*speed*dt,20,world.w-20);
+      const ny=clamp(animal.y+Math.sin(animal.angle)*speed*dt,20,world.h-20);
+      if(clearSpot(nx,ny,animal.r)){animal.x=nx;animal.y=ny;}else{animal.angle+=Math.PI*rand(.55,1.45);}
+    }
+
+    for(const b of bullets){
+      b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;
+      if(b.x<0||b.y<0||b.x>world.w||b.y>world.h)b.life=0;
+      if(obstacles.some(o=>b.x>o.x&&b.x<o.x+o.w&&b.y>o.y&&b.y<o.y+o.h))b.life=0;
+      for(const e of enemies){
+        if(e.hp>0&&Math.hypot(e.x-b.x,e.y-b.y)<e.r+b.r){e.hp-=b.damage;b.life=0;e.hit=.12;
+          for(let i=0;i<5;i++)particles.push({x:b.x,y:b.y,vx:rand(-90,90),vy:rand(-90,90),life:.25,color:'#ff8b74',r:rand(2,4)});
+          break;
+        }
+      }
+      if(b.life>0){for(const base of enemyBases){if(base.active&&b.x>base.x-base.w/2&&b.x<base.x+base.w/2&&b.y>base.y-base.h/2&&b.y<base.y+base.h/2){base.hp-=b.damage;b.life=0;if(base.hp<=0){base.hp=0;base.active=false;score+=1500;energy+=25;scrap+=35;wood+=20;for(let k=0;k<28;k++)particles.push({x:base.x+rand(-45,45),y:base.y+rand(-35,35),vx:rand(-160,160),vy:rand(-160,160),life:rand(.3,.8),color:'#ffc56d',r:rand(3,6)});inventoryNote.textContent='Enemy base '+base.id+' destroyed! Major supplies recovered.';}break;}}}
+    }
+    bullets=bullets.filter(b=>b.life>0);
+    for(const b of enemyShots){
+      b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;
+      if(b.x<0||b.y<0||b.x>world.w||b.y>world.h||obstacles.some(o=>b.x>o.x&&b.x<o.x+o.w&&b.y>o.y&&b.y<o.y+o.h))b.life=0;
+      if(Math.hypot(player.x-b.x,player.y-b.y)<player.r+b.r&&player.invuln<=0){
+        player.hp-=b.damage*(1-armorLevel*.12);b.life=0;player.invuln=.35;
+        if(player.hp<=0){player.hp=0;endGame();}
+      }
+    }
+    enemyShots=enemyShots.filter(b=>b.life>0);
+    for(const e of enemies){
+      if(e.hp<=0)continue;
+      e.hit=Math.max(0,e.hit-dt);
+      const a=Math.atan2(player.y-e.y,player.x-e.x);
+      const d=dist(e,player);
+      if(e.kind==='boss'){
+        e.shotTimer-=dt;
+        if(e.shotTimer<=0){for(let n=0;n<12;n++){const ba=n*Math.PI/6;enemyShots.push({x:e.x+Math.cos(ba)*e.r,y:e.y+Math.sin(ba)*e.r,vx:Math.cos(ba)*235,vy:Math.sin(ba)*235,r:7,life:2.5,damage:9});}e.shotTimer=2.8;}
+        if(d>e.r+player.r+12)moveEntity(e,Math.cos(a)*e.speed*dt,Math.sin(a)*e.speed*dt);
+      } else if(e.kind==='sniper'){
+        e.shotTimer-=dt;
+        if(d<560 && d>205 && e.shotTimer<=0){
+          enemyShots.push({x:e.x+Math.cos(a)*e.r,y:e.y+Math.sin(a)*e.r,vx:Math.cos(a)*310,vy:Math.sin(a)*310,r:5,life:2.1,damage:7});
+          e.shotTimer=rand(1.65,2.35);
+        }
+        if(d<205)moveEntity(e,-Math.cos(a)*e.speed*dt,-Math.sin(a)*e.speed*dt);
+        else if(d>390)moveEntity(e,Math.cos(a)*e.speed*dt,Math.sin(a)*e.speed*dt);
+      } else if(d>e.r+player.r+3)moveEntity(e,Math.cos(a)*e.speed*dt,Math.sin(a)*e.speed*dt);
+      const nearbyShelter=shelters.find(sh=>Math.hypot(player.x-sh.x,player.y-sh.y)<82);
+      if(nearbyShelter && Math.hypot(e.x-nearbyShelter.x,e.y-nearbyShelter.y)<59){
+        // Shelters protect the survivor, but enemies can wear them down.
+        nearbyShelter.hp=Math.max(0,nearbyShelter.hp-16*dt);
+      }else if(d<e.r+player.r+2&&player.invuln<=0&&!nearbyShelter){
+        const incoming=13*(1-armorLevel*.12);
+        player.hp-=incoming;player.invuln=.55;
+        const knock=Math.atan2(player.y-e.y,player.x-e.x);
+        moveEntity(player,Math.cos(knock)*24,Math.sin(knock)*24);
+        if(player.hp<=0){player.hp=0;endGame();}
+      }
+    }
+    const before=enemies.length;
+    for(const e of enemies.filter(e=>e.hp<=0)){
+      kills++;score+=e.kind==='boss'?5000:100;
+      if(e.kind==='boss'){bossTimer=0;energy+=60;scrap+=55;wood+=35;inventoryNote.textContent='BOSS DEFEATED! Huge supply cache recovered.';for(let z=0;z<40;z++)pickups.push({x:e.x+rand(-90,90),y:e.y+rand(-90,90),r:8,pulse:0,type:z%3===0?'energy':z%3===1?'scrap':'wood'});}
+      for(let i=0;i<12;i++)particles.push({x:e.x,y:e.y,vx:rand(-130,130),vy:rand(-130,130),life:rand(.2,.55),color:'#ff967d',r:rand(2,5)});
+      if(Math.random()<.86){
+        const roll=Math.random();
+        const drop=roll<.24?'ammo':roll<.52?'scrap':roll<.76?'energy':'wood';
+        pickups.push({x:e.x+rand(-12,12),y:e.y+rand(-12,12),r:8,pulse:0,type:drop});
+      }
+    }
+    enemies=enemies.filter(e=>e.hp>0);
+    for(const base of enemyBases){if(base.active){base.guardTimer+=dt;if(base.guardTimer>16&&enemies.length<difficultySettings[difficulty].cap+8){const a=rand(0,Math.PI*2);enemies.push({x:base.x+Math.cos(a)*150,y:base.y+Math.sin(a)*120,r:14,hp:62*difficultySettings[difficulty].enemyHp,maxHp:62*difficultySettings[difficulty].enemyHp,speed:78*difficultySettings[difficulty].enemySpeed,kind:'guard',hit:0,phase:rand(0,6),damage:13*difficultySettings[difficulty].damage,shotTimer:rand(1,2),baseGuard:true});base.guardTimer=0;}}}
+    spawnTimer+=dt;
+    const cfg=difficultySettings[difficulty];
+    const spawnInterval=Math.max(1.25,(2.8-Math.min(.65,elapsed/180))*cfg.spawn);
+    const enemyCap=cfg.cap+Math.min(5,Math.floor(elapsed/150));
+    if(spawnTimer>spawnInterval&&enemies.length<enemyCap){spawnEnemy();spawnTimer=0;}
+    pickupTimer+=dt;
+    if(pickupTimer>2.0/difficultySettings[difficulty].resources&&pickups.length<65){spawnPickup();pickupTimer=0;}
+    for(const p of pickups){
+      p.pulse+=dt*4;
+      if(dist(p,player)<p.r+player.r+3){
+        p.collected=true;score+=25;
+        if(p.type==='scrap')scrap+=1;
+        else if(p.type==='wood')wood+=1;
+        else if(p.type==='ammo')arcAmmo=Math.min(48,arcAmmo+6);
+        else {energy+=1;player.hp=Math.min(player.maxHp,player.hp+3);}
+        const pickupColor=p.type==='scrap'?'#d5dce0':p.type==='wood'?'#d49a5a':p.type==='ammo'?'#c7a4ff':'#66e8d0';
+        for(let i=0;i<7;i++)particles.push({x:p.x,y:p.y,vx:rand(-80,80),vy:rand(-80,80),life:.35,color:pickupColor,r:rand(2,4)});
+      }
+    }
+    pickups=pickups.filter(p=>!p.collected);
+    for(const p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;p.vx*=.97;p.vy*=.97;}
+    particles=particles.filter(p=>p.life>0);
+    // A shelter provides modest healing; destroyed shelters no longer help.
+    if(shelters.some(sh=>sh.hp>0&&Math.hypot(player.x-sh.x,player.y-sh.y)<82)) player.hp=Math.min(player.maxHp,player.hp+0.8*dt);
+    const oldShelterCount=shelters.length;
+    shelters=shelters.filter(sh=>sh.hp>0);
+    if(shelters.length<oldShelterCount) inventoryNote.textContent='A shelter was destroyed! Enemies can damage shelters now.';
+    camera.x=clamp(player.x-W/2,0,world.w-W);camera.y=clamp(player.y-H/2,0,world.h-H);
+    updateHud();
+  }
+  function updateHud(){
+    healthText.textContent=Math.ceil(player.hp);healthBar.style.width=(player.hp/player.maxHp*100)+'%';
+    healthBar.style.background=player.hp>55?'#55d68b':player.hp>25?'#f2c45e':'#f07868';
+    energyText.textContent=energy;killsText.textContent=kills;
+    scrapText.textContent=scrap;woodText.textContent=wood;invEnergyText.textContent=energy;
+    weaponNameText.textContent=weapons[weaponIndex].name;weaponLevelText.textContent=weaponLevel;
+    ammoCountText.textContent=arcAmmo;
+    armorLevelText.textContent='Level '+armorLevel;
+    armorReductionText.textContent=Math.round(armorLevel*12)+'%';
+    shelterCountText.textContent=shelters.length;
+    const cycle=(elapsed%180)/180;
+    const isNight=cycle>=.5;
+    const mins=Math.floor((elapsed%180)/3);
+    worldStatus.textContent=(isNight?'🌙 Night':'☀️ Day')+' · '+String(mins).padStart(2,'0')+':'+String(Math.floor((elapsed%3)*20)).padStart(2,'0')+' · '+(weather==='Clear'?'Clear':weather==='Rain'?'🌧️ Rain':'🌫️ Fog')+' · '+difficulty.toUpperCase();
+    coordsText.textContent='X: '+Math.round(player.x)+' · Y: '+Math.round(player.y)+' · '+world.w+' × '+world.h;
+    document.getElementById('armorUpgrade').disabled=armorLevel>=5||scrap<8||wood<5;
+    document.getElementById('upgradeWeapon').disabled=weaponLevel>=5||scrap<12+weaponLevel*6||energy<5+weaponLevel*3;
+    document.getElementById('craftMedkit').disabled=scrap<5||wood<3||player.hp>=player.maxHp;
+    document.getElementById('buildShelter').disabled=scrap<8||wood<12||shelters.length>=5;
+    document.getElementById('weapon2').disabled=weaponIndex!==1&&scrap<10;
+    document.getElementById('weapon3').disabled=weaponIndex!==2&&scrap<18;
+    document.getElementById('weapon4').disabled=weaponIndex!==3&&scrap<25;
+  }
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    ctx.save();ctx.translate(-camera.x,-camera.y);
+    // Earth-like ground: grass, patches of soil, ponds and vegetation.
+    ctx.fillStyle='#668f55';ctx.fillRect(0,0,world.w,world.h);
+    for(const t of terrain){
+      if(t.kind==='grass'){
+        const palettes={green:['#79a85e','#709d58','#82ad66'],autumn:['#b58a4d','#a77a43','#c49b5d'],dry:['#b9a66a','#c3b478','#a9975c']};const shades=palettes[t.biome||'green'];
+        ctx.globalAlpha=.38;ctx.fillStyle=shades[t.tone];ctx.beginPath();ctx.arc(t.x,t.y,t.r,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+      } else if(t.kind==='pond'){
+        ctx.fillStyle='#477f91';ctx.beginPath();ctx.ellipse(t.x,t.y,t.rx,t.ry,0,0,Math.PI*2);ctx.fill();
+        ctx.strokeStyle='#9bc7bd';ctx.lineWidth=3;ctx.stroke();
+        ctx.fillStyle='#ffffff20';ctx.beginPath();ctx.ellipse(t.x-8,t.y-7,t.rx*.55,t.ry*.32,-.2,0,Math.PI*2);ctx.fill();
+      } else if(t.kind==='tree'){
+        ctx.fillStyle='#4b6844';ctx.beginPath();ctx.ellipse(t.x+3,t.y+7,t.r*1.05,t.r*.8,0,0,Math.PI*2);ctx.fill();
+        ctx.fillStyle='#2f7045';ctx.beginPath();ctx.arc(t.x,t.y,t.r,0,Math.PI*2);ctx.fill();
+        ctx.fillStyle='#559653';ctx.beginPath();ctx.arc(t.x-4,t.y-4,t.r*.58,0,Math.PI*2);ctx.fill();
+      } else {
+        ctx.fillStyle='#477c48';ctx.beginPath();ctx.arc(t.x,t.y,t.r,0,Math.PI*2);ctx.fill();
+        ctx.fillStyle='#82a95a';ctx.beginPath();ctx.arc(t.x-4,t.y-3,t.r*.5,0,Math.PI*2);ctx.fill();
+      }
+    }
+    // subtle field grid
+    ctx.strokeStyle='#203a2612';ctx.lineWidth=1;
+    for(let x=0;x<=world.w;x+=100){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,world.h);ctx.stroke();}
+    for(let y=0;y<=world.h;y+=100){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(world.w,y);ctx.stroke();}
+    if(mapType==='arena'){
+      ctx.strokeStyle='#d9e7c766';ctx.lineWidth=7;ctx.strokeRect(world.w/2-610,world.h/2-430,1220,860);
+    }
+    // obstacles
+    for(const o of obstacles){
+      ctx.fillStyle='#111f29';ctx.fillRect(o.x+5,o.y+7,o.w,o.h);
+      ctx.fillStyle='#526a72';ctx.fillRect(o.x,o.y,o.w,o.h);
+      ctx.fillStyle='#78939a';ctx.fillRect(o.x+5,o.y+5,o.w-10,7);
+      ctx.strokeStyle='#9ab2b733';ctx.strokeRect(o.x,o.y,o.w,o.h);
+    }
+    // Enemy compounds: perimeter walls, towers, and a vulnerable command core.
+    for(const base of enemyBases){if(!base.active)continue;ctx.fillStyle='#27323a';ctx.fillRect(base.x-base.w/2,base.y-base.h/2,base.w,base.h);ctx.strokeStyle='#aab7bd';ctx.lineWidth=9;ctx.strokeRect(base.x-base.w/2,base.y-base.h/2,base.w,base.h);ctx.fillStyle='#56656d';for(const [tx,ty] of [[-1,-1],[1,-1],[-1,1],[1,1]])ctx.fillRect(base.x+tx*(base.w/2-18)-13,base.y+ty*(base.h/2-18)-13,26,26);ctx.fillStyle='#e36a5f';ctx.beginPath();ctx.arc(base.x,base.y,24,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fff';ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.fillText('BASE '+base.id,base.x,base.y-45);ctx.fillStyle='#1a2229';ctx.fillRect(base.x-48,base.y+38,96,8);ctx.fillStyle='#e36a5f';ctx.fillRect(base.x-48,base.y+38,96*(base.hp/base.maxHp),8);ctx.textAlign='left';}
+    // Wildlife: small, peaceful animals roaming the open frontier.
+    for(const a of wildlife){
+      ctx.save();ctx.translate(a.x,a.y);ctx.rotate(a.angle);
+      if(a.kind==='deer'){
+        ctx.fillStyle='#9b7049';ctx.beginPath();ctx.ellipse(0,0,12,6,0,0,Math.PI*2);ctx.fill();
+        ctx.beginPath();ctx.arc(9,-2,4,0,Math.PI*2);ctx.fill();
+        ctx.strokeStyle='#6f5239';ctx.lineWidth=2;for(const lx of [-6,5]){ctx.beginPath();ctx.moveTo(lx,3);ctx.lineTo(lx+1,9);ctx.stroke();}
+        ctx.strokeStyle='#d8c6a0';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(11,-5);ctx.lineTo(14,-10);ctx.moveTo(11,-5);ctx.lineTo(16,-7);ctx.stroke();
+      }else{
+        ctx.fillStyle='#e1e0d2';ctx.beginPath();ctx.ellipse(0,0,7,5,0,0,Math.PI*2);ctx.fill();
+        ctx.beginPath();ctx.ellipse(3,-5,2,5,-.2,0,Math.PI*2);ctx.ellipse(-2,-5,2,5,.2,0,Math.PI*2);ctx.fill();
+        ctx.fillStyle='#a6a294';ctx.beginPath();ctx.arc(5,-1,1.5,0,Math.PI*2);ctx.fill();
+      }
+      ctx.restore();
+    }
+    // Player-built shelters.
+    for(const sh of shelters){
+      ctx.fillStyle='#4b3929';ctx.fillRect(sh.x-29,sh.y-22,58,46);
+      ctx.fillStyle='#9a6740';ctx.beginPath();ctx.moveTo(sh.x-36,sh.y-20);ctx.lineTo(sh.x,sh.y-49);ctx.lineTo(sh.x+36,sh.y-20);ctx.closePath();ctx.fill();
+      ctx.fillStyle='#263b42';ctx.fillRect(sh.x-7,sh.y+1,14,23);
+      ctx.strokeStyle='#d3aa76';ctx.lineWidth=2;ctx.strokeRect(sh.x-29,sh.y-22,58,46);
+      ctx.fillStyle='#26343a';ctx.fillRect(sh.x-25,sh.y-59,50,5);
+      ctx.fillStyle='#67d391';ctx.fillRect(sh.x-25,sh.y-59,50*clamp(sh.hp/140,0,1),5);
+    }
+    // pickups
+    for(const p of pickups){
+      const r=p.r+Math.sin(p.pulse)*1.7;
+      const color=p.type==='scrap'?'#d5dce0':p.type==='wood'?'#c88a4b':p.type==='ammo'?'#c7a4ff':'#55e6c4';
+      ctx.shadowBlur=12;ctx.shadowColor=color;ctx.fillStyle=color;ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+      ctx.fillStyle='#ffffffaa';ctx.beginPath();ctx.arc(p.x-2,p.y-2,2.5,0,Math.PI*2);ctx.fill();
+    }
+    // bullets
+    for(const b of bullets){ctx.fillStyle=b.color||'#ffe18a';ctx.shadowBlur=10;ctx.shadowColor=b.color||'#ffcf5b';ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;}
+    // hostile shots from sniper enemies
+    for(const b of enemyShots){ctx.fillStyle='#ff6d78';ctx.shadowBlur=9;ctx.shadowColor='#ff5364';ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;}
+    // enemies
+    for(const e of enemies){
+      ctx.fillStyle='#0005';ctx.beginPath();ctx.ellipse(e.x,e.y+7,e.r+2,7,0,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle=e.hit>0?'#fff1df':e.kind==='boss'?'#a83cbd':e.kind==='heavy'?'#9a6bd4':e.kind==='guard'?'#e5a84e':e.kind==='sniper'?'#58c4c9':e.kind==='charger'?'#e65d45':'#ef786d';ctx.beginPath();ctx.arc(e.x,e.y,e.r,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle=e.kind==='heavy'?'#38284c':e.kind==='guard'?'#63451f':e.kind==='sniper'?'#174e59':e.kind==='charger'?'#70291e':'#5a2630';ctx.fillRect(e.x-7,e.y-3,14,6);
+      ctx.fillStyle='#ffd1bb';ctx.fillRect(e.x-5,e.y-2,3,2);ctx.fillRect(e.x+2,e.y-2,3,2);
+      const barW=e.kind==='boss'?76:34;ctx.fillStyle='#14212a';ctx.fillRect(e.x-barW/2,e.y-e.r-10,barW,5);ctx.fillStyle=e.kind==='boss'?'#d88cff':'#ff9a80';ctx.fillRect(e.x-barW/2,e.y-e.r-10,barW*clamp(e.hp/e.maxHp,0,1),5);if(e.kind==='boss'){ctx.fillStyle='#fff';ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.fillText('FRONTIER TITAN',e.x,e.y-e.r-17);ctx.textAlign='left';}
+    }
+    // player
+    const aim=Math.atan2(mouse.y+camera.y-player.y,mouse.x+camera.x-player.x);
+    ctx.save();ctx.translate(player.x,player.y);ctx.rotate(aim);
+    ctx.fillStyle='#0006';ctx.beginPath();ctx.ellipse(0,9,18,9,0,0,Math.PI*2);ctx.fill();
+    if(armorLevel>0){ctx.strokeStyle='#d7e2eb';ctx.lineWidth=3+armorLevel;ctx.beginPath();ctx.arc(0,0,17+armorLevel,0,Math.PI*2);ctx.stroke();}
+    ctx.fillStyle=armorLevel>=3?'#7c8d9e':skinColor;ctx.fillRect(-10,-11,21,22);
+    ctx.fillStyle='#86d8ff';ctx.fillRect(-7,-8,14,7);
+    ctx.fillStyle='#d9e8ef';ctx.beginPath();ctx.arc(1,-1,7,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#263b4b';ctx.fillRect(5,-4,19,8);
+    ctx.fillStyle='#f3c77a';ctx.fillRect(19,-2,8,4);
+    ctx.restore();
+    if(player.invuln>0){ctx.strokeStyle='#a8e9ff';ctx.lineWidth=3;ctx.beginPath();ctx.arc(player.x,player.y,23,0,Math.PI*2);ctx.stroke();}
+    // particles
+    for(const p of particles){ctx.globalAlpha=Math.max(0,p.life/.55);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();}ctx.globalAlpha=1;
+    // world border
+    ctx.strokeStyle='#9cc5d066';ctx.lineWidth=8;ctx.strokeRect(0,0,world.w,world.h);
+    ctx.restore();
+    // Day/night lighting overlay follows the full world clock.
+    const phase=(elapsed%180)/180;
+    const nightStrength=phase<.5?0:Math.sin((phase-.5)*Math.PI)*.48;
+    if(nightStrength>0.01){ctx.fillStyle=`rgba(8,18,43,${nightStrength})`;ctx.fillRect(0,0,W,H);}
+    // Weather is cosmetic and does not reduce visibility too much.
+    if(weather==='Rain'){ctx.strokeStyle='#b7d9e455';ctx.lineWidth=1;for(let i=0;i<85;i++){const x=(i*97+elapsed*230)%W,y=(i*53+elapsed*390)%H;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-5,y+13);ctx.stroke();}}
+    if(weather==='Fog'){ctx.fillStyle='#c8d6d622';ctx.fillRect(0,0,W,H);}
+    // map label
+    ctx.fillStyle='#e5f3f8';ctx.font='bold 12px system-ui';ctx.fillText((mapType==='open'?'OPEN FRONTIER':'COMBAT ARENA')+' · '+worldSeed,W-230,H-18);
+  }
+  function loop(now){
+    if(!running||paused)return;
+    const dt=Math.min((now-last)/1000,.033);last=now;
+    if(!gameOver)update(dt);
+    draw();
+    if(running&&!paused)requestAnimationFrame(loop);
+  }
+  function endGame(){
+    gameOver=true;running=false;
+    document.getElementById('message').textContent=`You survived ${Math.floor(elapsed)} seconds · ${kills} KOs · Score ${score}`;
+    startBtn.textContent='PLAY AGAIN';overlay.style.display='flex';
+  }
+  function toggleInventory(){
+    if(!running||paused)return;
+    const opening=inventoryPanel.style.display!=='block';
+    inventoryPanel.style.display=opening?'block':'none';
+    inventoryBtn.textContent=opening?'Close Inventory':'Inventory (I)';
+    updateHud();
+  }
+  function chooseWeapon(index){
+    if(index===0){weaponIndex=0;}
+    else if(index===1){
+      if(weaponIndex!==1&&scrap<10){inventoryNote.textContent='You need 10 scrap to unlock the Rapid Blaster.';return;}
+      if(weaponIndex!==1)scrap-=10;
+      weaponIndex=1;
+    } else if(index===2){
+      if(weaponIndex!==2&&scrap<18){inventoryNote.textContent='You need 18 scrap to unlock the Heavy Cannon.';return;}
+      if(weaponIndex!==2)scrap-=18;
+      weaponIndex=2;
+    } else {
+      if(weaponIndex!==3&&scrap<25){inventoryNote.textContent='You need 25 scrap to unlock the Arc Launcher.';return;}
+      if(weaponIndex!==3)scrap-=25;
+      weaponIndex=3;
+    }
+    inventoryNote.textContent=weaponIndex===3?'Arc Launcher equipped. It uses limited ammo; collect purple ammo crates.':'Weapon equipped. This weapon has unlimited ammunition.';
+    updateHud();
+  }
+  function upgradeArmor(){
+    if(armorLevel>=5){inventoryNote.textContent='Your armor is fully upgraded.';return;}
+    if(scrap<8||wood<5){inventoryNote.textContent='You need 8 scrap and 5 wood for this upgrade.';return;}
+    scrap-=8;wood-=5;armorLevel++;
+    inventoryNote.textContent='Armor upgraded! Incoming contact damage is reduced.';
+    updateHud();
+  }
+  function upgradeWeapon(){
+    const costScrap=12+weaponLevel*6,costEnergy=5+weaponLevel*3;
+    if(weaponLevel>=5){inventoryNote.textContent='Your weapon is fully upgraded.';return;}
+    if(scrap<costScrap||energy<costEnergy){inventoryNote.textContent=`Weapon upgrade needs ${costScrap} scrap and ${costEnergy} energy.`;return;}
+    scrap-=costScrap;energy-=costEnergy;weaponLevel++;inventoryNote.textContent='Weapon upgraded! Damage increased by 22%.';updateHud();
+  }
+  function craftMedkit(){
+    if(scrap<5||wood<3||player.hp>=player.maxHp)return;
+    scrap-=5;wood-=3;player.hp=Math.min(player.maxHp,player.hp+35);
+    inventoryNote.textContent='Medkit crafted and used. Restored up to 35 health.';updateHud();
+  }
+  function buildShelter(){
+    if(scrap<8||wood<12||shelters.length>=5)return;
+    const sx=clamp(player.x+72,45,world.w-45),sy=clamp(player.y+34,55,world.h-55);
+    if(!clearSpot(sx,sy,42)){inventoryNote.textContent='There is not enough room nearby. Move to a clear spot and try again.';return;}
+    scrap-=8;wood-=12;shelters.push({x:sx,y:sy,hp:140,maxHp:140});
+    inventoryNote.textContent='Shelter built (140 HP). It protects and slowly heals you, but enemies can destroy it.';updateHud();
+  }
+  function saveGame(){
+    if(!player || (!running && !paused)){inventoryNote.textContent='Start a run before saving.';return;}
+    const snapshot={version:8,mapType,difficulty,worldSeed,skinColor,weaponLevel,bossTimer,bossHasSpawned,player,enemies,pickups,bullets,enemyShots,particles,obstacles,terrain,wildlife,shelters,enemyBases,weather,camera,score,kills,energy,scrap,wood,elapsed,armorLevel,weaponIndex,arcAmmo,spawnTimer,pickupTimer};
+    try{
+      localStorage.setItem(SAVE_KEY,JSON.stringify(snapshot));
+      document.getElementById('message').textContent='Game saved on this device.';
+      inventoryNote.textContent='Game saved on this device.';
+      loadBtn.disabled=false;
+    }catch(err){inventoryNote.textContent='Save failed. Your browser may be blocking local storage.';}
+  }
+  function loadSavedGame(){
+    let data;
+    try{data=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');}catch(err){data=null;}
+    if(!data || ![5,6,7,8].includes(data.version)){document.getElementById('message').textContent='No compatible saved game found on this device.';return;}
+    mapType=data.mapType||'open';mapSelect.value=mapType;difficulty=data.difficulty||'normal';difficultySelect.value=difficulty;worldSeed=data.worldSeed||'FRONTIER';seedInput.value=worldSeed;skinColor=data.skinColor||'#3b9cda';skinSelect.value=skinColor;weaponLevel=data.weaponLevel||0;bossTimer=data.bossTimer||0;bossHasSpawned=!!data.bossHasSpawned||(data.elapsed||0)>=180;
+    world.w=5200;world.h=3800;
+    player=data.player;enemies=data.enemies||[];pickups=data.pickups||[];bullets=data.bullets||[];enemyShots=data.enemyShots||[];particles=data.particles||[];
+    obstacles=data.obstacles||[];terrain=data.terrain||[];wildlife=data.wildlife||[];shelters=data.shelters||[];enemyBases=data.enemyBases||[];
+    weather=data.weather||'Clear';camera=data.camera||{x:0,y:0};score=data.score||0;kills=data.kills||0;energy=data.energy||0;
+    scrap=data.scrap||0;wood=data.wood||0;elapsed=data.elapsed||0;armorLevel=data.armorLevel||0;weaponIndex=data.weaponIndex||0;arcAmmo=data.arcAmmo??12;
+    spawnTimer=data.spawnTimer||0;pickupTimer=data.pickupTimer||0;
+    running=true;paused=false;gameOver=false;keys={};mouse.down=false;
+    overlay.style.display='none';pauseBtn.textContent='Pause';inventoryPanel.style.display='none';inventoryBtn.textContent='Inventory (I)';
+    inventoryNote.textContent='Saved run loaded.';updateHud();last=performance.now();requestAnimationFrame(loop);
+  }
+  loadBtn.disabled=!localStorage.getItem(SAVE_KEY);
+  saveBtn.addEventListener('click',saveGame);
+  loadBtn.addEventListener('click',loadSavedGame);
+  function togglePause(){
+    if(!running)return;
+    inventoryPanel.style.display='none';inventoryBtn.textContent='Inventory (I)';
+    paused=!paused;pauseBtn.textContent=paused?'Resume':'Pause';
+    if(paused){overlay.style.display='flex';document.querySelector('#menu h1').textContent='PAUSED';document.querySelector('#menu .sub').textContent='Take a breather, survivor.';startBtn.textContent='RESUME';document.getElementById('message').textContent='Your run is paused.';}
+    else{overlay.style.display='none';document.querySelector('#menu h1').textContent='UNKNOWN FRONTIER';document.querySelector('#menu .sub').textContent='A colorful top-down survival game';last=performance.now();requestAnimationFrame(loop);}
+  }
+  startBtn.addEventListener('click',()=>{if(paused){paused=false;running=true;overlay.style.display='none';pauseBtn.textContent='Pause';document.querySelector('#menu h1').textContent='UNKNOWN FRONTIER';document.querySelector('#menu .sub').textContent='A colorful top-down survival game';last=performance.now();requestAnimationFrame(loop);}else start();});
+  pauseBtn.addEventListener('click',togglePause);
+  inventoryBtn.addEventListener('click',toggleInventory);
+  document.getElementById('weapon1').addEventListener('click',()=>chooseWeapon(0));
+  document.getElementById('weapon2').addEventListener('click',()=>chooseWeapon(1));
+  document.getElementById('weapon3').addEventListener('click',()=>chooseWeapon(2));
+  document.getElementById('weapon4').addEventListener('click',()=>chooseWeapon(3));
+  document.getElementById('armorUpgrade').addEventListener('click',upgradeArmor);
+  document.getElementById('upgradeWeapon').addEventListener('click',upgradeWeapon);
+  document.getElementById('craftMedkit').addEventListener('click',craftMedkit);
+  document.getElementById('buildShelter').addEventListener('click',buildShelter);
+  window.addEventListener('keydown',e=>{
+    const key=e.key.toLowerCase();keys[key]=true;
+    if(e.key==='Escape')togglePause();
+    if(key==='i')toggleInventory();
+    if(key==='1')chooseWeapon(0);
+    if(key==='2')chooseWeapon(1);
+    if(key==='3')chooseWeapon(2);
+    if(key==='4')chooseWeapon(3);
+    if([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault();
+  });
+  window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+  canvas.addEventListener('mousemove',e=>{const r=canvas.getBoundingClientRect();mouse.x=e.clientX-r.left;mouse.y=e.clientY-r.top;});
+  canvas.addEventListener('mousedown',e=>{if(e.button===0)mouse.down=true;});
+  window.addEventListener('mouseup',e=>{if(e.button===0)mouse.down=false;});
+  canvas.addEventListener('contextmenu',e=>e.preventDefault());
+  // Basic touch support: left side moves, right side aims and fires.
+  let touchMove=null,touchAim=null;
+  canvas.addEventListener('touchstart',e=>{e.preventDefault();for(const t of e.changedTouches){const r=canvas.getBoundingClientRect(),x=t.clientX-r.left,y=t.clientY-r.top;if(x<W*.48)touchMove={id:t.identifier,x,y,cx:x,cy:y};else{touchAim={id:t.identifier};mouse.x=x;mouse.y=y;mouse.down=true;}}},{passive:false});
+  canvas.addEventListener('touchmove',e=>{e.preventDefault();for(const t of e.changedTouches){const r=canvas.getBoundingClientRect(),x=t.clientX-r.left,y=t.clientY-r.top;if(touchMove&&t.identifier===touchMove.id){keys.w=touchMove.cy-y>18;keys.s=y-touchMove.cy>18;keys.a=touchMove.cx-x>18;keys.d=x-touchMove.cx>18;}if(touchAim&&t.identifier===touchAim.id){mouse.x=x;mouse.y=y;}}},{passive:false});
+  canvas.addEventListener('touchend',e=>{for(const t of e.changedTouches){if(touchMove&&t.identifier===touchMove.id){touchMove=null;keys.w=keys.a=keys.s=keys.d=false;}if(touchAim&&t.identifier===touchAim.id){touchAim=null;mouse.down=false;}}});
+})();
+</script>
+</body>
+</html>
